@@ -1,0 +1,11 @@
+{
+  "apiKey": "your_firebase_web_api_key",
+  "appId": "your_firebase_web_app_id",
+  "authDomain": "your_project_id.firebaseapp.com",
+  "firestoreDatabaseId": "slowy-db",
+  "messagingSenderId": "your_project_number",
+  "projectId": "your_project_id",
+  "projectNumber": "your_project_number",
+  "storageBucket": "your_project_id.firebasestorage.app",
+  "version": "2"
+}

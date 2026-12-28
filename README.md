@@ -28,7 +28,7 @@ A Waze-style AI driving companion built for Israel and beyond, featuring an expr
 ## Local Development
 
 1. Copy `.env.example` to `.env` and fill in your Google Maps Platform Client and Server API keys (keep `.env` untracked).
-2. Place your Firebase Web App config in `firebase-applet-config.json`.
+2. Copy `firebase-applet-config.example.json` to `firebase-applet-config.json` and fill in your Firebase Web App config (keep `firebase-applet-config.json` untracked).
 3. Install dependencies and run:
 
 ```bash

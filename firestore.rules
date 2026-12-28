@@ -1,0 +1,239 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection trips (ID: auto) ->
+//   ownerId: string (required, immutable, 1..128 trimmed)
+//   originLabel: string (required, 1..200 trimmed)
+//   destinationLabel: string (required, 1..200 trimmed)
+//   distanceMeters: int (required, 0..5000000)
+//   durationSeconds: int (required, 0..604800)
+//   avgSpeedKmh: number (required, 0..350, <= maxSpeedKmh)
+//   maxSpeedKmh: number (required, 0..400)
+//   behaviorScore: int (required, 0..100)
+//   dominantState: string (required, 'green' | 'yellow' | 'red')
+//   cameraZonesPassed: int (required, 0..500)
+//   cameraZonesClearedSafely: int (required, 0..500, <= cameraZonesPassed)
+//   harshEventsCount: int (required, 0..1000)
+//   mode: string (required, 'gps' | 'simulation')
+//   createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Collection camera_zones (ID: auto) ->
+//   ownerId: string (required, immutable, 1..128 trimmed)
+//   reporterName: string (required, immutable, 'Slowy Driver' to prevent PII leaks and spoofing)
+//   kind: string (required, 'avg_camera' | 'fixed_camera' | 'hazard' | 'police')
+//   title: string (required, 1..120 trimmed)
+//   speedLimitKmh: int (required, 10..200)
+//   corridorLengthMeters: int (required, 100..50000 for avg_camera, 0 for point alerts)
+//   startLat: number (required, -90..90)
+//   startLng: number (required, -180..180)
+//   endLat: number (required, -90..90)
+//   endLng: number (required, -180..180)
+//   isPublic: bool (required)
+//   confirmCount: int (required, 0..200, == confirmedBy.size())
+//   confirmedBy: list of unique UID strings (required, size <= 200, append-only on add)
+//   createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Collection driver_settings (ID: Firebase Auth UID) ->
+//   uid: string (required, immutable, == doc ID)
+//   units: string (required, 'kmh' | 'mph')
+//   voiceEnabled: bool (required)
+//   defaultSpeedLimitKmh: int (required, 20..160)
+//   cameraToleranceKmh: int (required, 0..15)
+//   updatedAt: timestamp (required, == request.time)
+//
+// Access Matrix:
+// trips -> get/list: owner only; create: owner only; update: denied (immutable); delete: owner only
+// camera_zones -> get/list: signed-in user if isPublic == true OR ownerId == request.auth.uid;
+//   create: signed-in owner with confirmCount == 0 & confirmedBy == [];
+//   update: non-owner peer on public zone ONLY (toggle own UID in confirmedBy with exact +/-1 confirmCount;
+//           owners delete and re-report to prevent post-confirmation bait-and-switch or privatization lockout);
+//   delete: owner only
+// driver_settings -> get/delete: owner only; list: denied; create/update: owner only
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.trim().size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidTrip(data) {
+      return hasRequiredFields([
+          'ownerId', 'originLabel', 'destinationLabel', 'distanceMeters',
+          'durationSeconds', 'avgSpeedKmh', 'maxSpeedKmh', 'behaviorScore',
+          'dominantState', 'cameraZonesPassed', 'cameraZonesClearedSafely',
+          'harshEventsCount', 'mode', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'originLabel', 'destinationLabel', 'distanceMeters',
+          'durationSeconds', 'avgSpeedKmh', 'maxSpeedKmh', 'behaviorScore',
+          'dominantState', 'cameraZonesPassed', 'cameraZonesClearedSafely',
+          'harshEventsCount', 'mode', 'createdAt'
+        ])
+        && isValidString(data.ownerId, 1, 128)
+        && isValidString(data.originLabel, 1, 200)
+        && isValidString(data.destinationLabel, 1, 200)
+        && isIntInRange(data.distanceMeters, 0, 5000000)
+        && isIntInRange(data.durationSeconds, 0, 604800)
+        && isNumberInRange(data.avgSpeedKmh, 0, 350)
+        && isNumberInRange(data.maxSpeedKmh, 0, 400)
+        && data.avgSpeedKmh <= data.maxSpeedKmh
+        && isIntInRange(data.behaviorScore, 0, 100)
+        && data.dominantState in ['green', 'yellow', 'red']
+        && isIntInRange(data.cameraZonesPassed, 0, 500)
+        && isIntInRange(data.cameraZonesClearedSafely, 0, 500)
+        && data.cameraZonesClearedSafely <= data.cameraZonesPassed
+        && isIntInRange(data.harshEventsCount, 0, 1000)
+        && data.mode in ['gps', 'simulation']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCameraZone(data) {
+      return hasRequiredFields([
+          'ownerId', 'reporterName', 'kind', 'title', 'speedLimitKmh',
+          'corridorLengthMeters', 'startLat', 'startLng', 'endLat', 'endLng',
+          'isPublic', 'confirmCount', 'confirmedBy', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'reporterName', 'kind', 'title', 'speedLimitKmh',
+          'corridorLengthMeters', 'startLat', 'startLng', 'endLat', 'endLng',
+          'isPublic', 'confirmCount', 'confirmedBy', 'createdAt'
+        ])
+        && isValidString(data.ownerId, 1, 128)
+        && data.reporterName == 'Slowy Driver'
+        && data.kind in ['avg_camera', 'fixed_camera', 'hazard', 'police']
+        && isValidString(data.title, 1, 120)
+        && isIntInRange(data.speedLimitKmh, 10, 200)
+        && isIntInRange(data.corridorLengthMeters, 0, 50000)
+        && ((data.kind == 'avg_camera' && data.corridorLengthMeters >= 100)
+            || (data.kind != 'avg_camera' && data.corridorLengthMeters == 0))
+        && isNumberInRange(data.startLat, -90, 90)
+        && isNumberInRange(data.startLng, -180, 180)
+        && isNumberInRange(data.endLat, -90, 90)
+        && isNumberInRange(data.endLng, -180, 180)
+        && data.isPublic is bool
+        && data.confirmedBy is list
+        && data.confirmedBy.size() <= 200
+        && data.confirmedBy.size() == data.confirmedBy.toSet().size()
+        && isIntInRange(data.confirmCount, 0, 200)
+        && data.confirmCount == data.confirmedBy.size()
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDriverSettings(data) {
+      return hasRequiredFields([
+          'uid', 'units', 'voiceEnabled', 'defaultSpeedLimitKmh',
+          'cameraToleranceKmh', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'uid', 'units', 'voiceEnabled', 'defaultSpeedLimitKmh',
+          'cameraToleranceKmh', 'updatedAt'
+        ])
+        && isValidString(data.uid, 1, 128)
+        && data.units in ['kmh', 'mph']
+        && data.voiceEnabled is bool
+        && isIntInRange(data.defaultSpeedLimitKmh, 20, 160)
+        && isIntInRange(data.cameraToleranceKmh, 0, 15)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPeerConfirmAdd() {
+      return !(request.auth.uid in resource.data.confirmedBy)
+        && request.resource.data.confirmedBy == resource.data.confirmedBy.concat([request.auth.uid])
+        && request.resource.data.confirmedBy.size() == resource.data.confirmedBy.size() + 1
+        && request.resource.data.confirmedBy.size() == request.resource.data.confirmedBy.toSet().size()
+        && request.resource.data.confirmedBy.toSet() == resource.data.confirmedBy.toSet().union([request.auth.uid].toSet())
+        && request.resource.data.confirmCount == resource.data.confirmCount + 1;
+    }
+
+    function isValidPeerConfirmRemove() {
+      return (request.auth.uid in resource.data.confirmedBy)
+        && request.resource.data.confirmedBy.size() == resource.data.confirmedBy.size() - 1
+        && request.resource.data.confirmedBy.size() == request.resource.data.confirmedBy.toSet().size()
+        && request.resource.data.confirmedBy.toSet() == resource.data.confirmedBy.toSet().difference([request.auth.uid].toSet())
+        && request.resource.data.confirmCount >= 0
+        && request.resource.data.confirmCount == resource.data.confirmCount - 1;
+    }
+
+    function isPeerZoneConfirmToggle() {
+      return resource.data.isPublic == true
+        && request.auth.uid != resource.data.ownerId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmCount', 'confirmedBy'])
+        && (isValidPeerConfirmAdd() || isValidPeerConfirmRemove());
+    }
+
+    match /trips/{tripId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidTrip(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /camera_zones/{zoneId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.isPublic == true || resource.data.ownerId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && isValidCameraZone(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.confirmCount == 0
+        && request.resource.data.confirmedBy.size() == 0
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && isValidCameraZone(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'ownerId', 'reporterName', 'kind', 'title', 'speedLimitKmh',
+          'corridorLengthMeters', 'startLat', 'startLng', 'endLat', 'endLng',
+          'isPublic', 'createdAt'
+        ])
+        && isPeerZoneConfirmToggle();
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /driver_settings/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidDriverSettings(request.resource.data)
+        && request.resource.data.uid == userId
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidDriverSettings(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid'])
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

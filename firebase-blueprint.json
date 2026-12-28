@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "TripRecord": {
+      "title": "Trip Record",
+      "description": "Completed driving session saved by an authenticated Slowy driver.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the trip owner.",
+          "maxLength": 128
+        },
+        "originLabel": {
+          "type": "string",
+          "description": "Human-readable start location label.",
+          "maxLength": 200
+        },
+        "destinationLabel": {
+          "type": "string",
+          "description": "Human-readable destination label.",
+          "maxLength": 200
+        },
+        "distanceMeters": {
+          "type": "number",
+          "description": "Total distance traveled in meters (0..5000000)."
+        },
+        "durationSeconds": {
+          "type": "number",
+          "description": "Total trip duration in seconds (0..604800)."
+        },
+        "avgSpeedKmh": {
+          "type": "number",
+          "description": "Average trip speed in km/h (0..350)."
+        },
+        "maxSpeedKmh": {
+          "type": "number",
+          "description": "Maximum recorded speed in km/h (0..400)."
+        },
+        "behaviorScore": {
+          "type": "number",
+          "description": "Computed driving safety score (0..100)."
+        },
+        "dominantState": {
+          "type": "string",
+          "description": "Most frequent Slowy bot state during the drive.",
+          "pattern": "^(green|yellow|red)$"
+        },
+        "cameraZonesPassed": {
+          "type": "number",
+          "description": "Number of speed camera zones traversed (0..500)."
+        },
+        "cameraZonesClearedSafely": {
+          "type": "number",
+          "description": "Number of speed camera zones cleared within legal avg limit (0..500)."
+        },
+        "harshEventsCount": {
+          "type": "number",
+          "description": "Number of harsh braking or rapid acceleration events (0..1000)."
+        },
+        "mode": {
+          "type": "string",
+          "description": "Whether the drive used real GPS or the route simulator.",
+          "pattern": "^(gps|simulation)$"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of trip creation."
+        }
+      },
+      "required": [
+        "ownerId",
+        "originLabel",
+        "destinationLabel",
+        "distanceMeters",
+        "durationSeconds",
+        "avgSpeedKmh",
+        "maxSpeedKmh",
+        "behaviorScore",
+        "dominantState",
+        "cameraZonesPassed",
+        "cameraZonesClearedSafely",
+        "harshEventsCount",
+        "mode",
+        "createdAt"
+      ]
+    },
+    "CameraZoneRecord": {
+      "title": "Camera Zone Record",
+      "description": "Driver-reported average-speed corridor, fixed camera, police spot, or road hazard.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reporter.",
+          "maxLength": 128
+        },
+        "reporterName": {
+          "type": "string",
+          "description": "Non-PII display name or callsign of the reporter.",
+          "maxLength": 80
+        },
+        "kind": {
+          "type": "string",
+          "description": "Category of the reported road alert.",
+          "pattern": "^(avg_camera|fixed_camera|hazard|police)$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short label for the corridor or alert.",
+          "maxLength": 120
+        },
+        "speedLimitKmh": {
+          "type": "number",
+          "description": "Posted speed limit in km/h (10..200)."
+        },
+        "corridorLengthMeters": {
+          "type": "number",
+          "description": "Length of average-speed corridor in meters (0..50000)."
+        },
+        "startLat": {
+          "type": "number",
+          "description": "Entry latitude (-90..90)."
+        },
+        "startLng": {
+          "type": "number",
+          "description": "Entry longitude (-180..180)."
+        },
+        "endLat": {
+          "type": "number",
+          "description": "Exit latitude (-90..90)."
+        },
+        "endLng": {
+          "type": "number",
+          "description": "Exit longitude (-180..180)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the alert is visible to all signed-in drivers."
+        },
+        "confirmCount": {
+          "type": "number",
+          "description": "Number of peer driver confirmations (>= 0)."
+        },
+        "confirmedBy": {
+          "type": "array",
+          "description": "Unique UIDs of peers who confirmed this alert (max 200)."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of report creation."
+        }
+      },
+      "required": [
+        "ownerId",
+        "reporterName",
+        "kind",
+        "title",
+        "speedLimitKmh",
+        "corridorLengthMeters",
+        "startLat",
+        "startLng",
+        "endLat",
+        "endLng",
+        "isPublic",
+        "confirmCount",
+        "confirmedBy",
+        "createdAt"
+      ]
+    },
+    "DriverSettings": {
+      "title": "Driver Settings",
+      "description": "Per-user driving companion preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching document ID.",
+          "maxLength": 128
+        },
+        "units": {
+          "type": "string",
+          "description": "Preferred speed and distance units.",
+          "pattern": "^(kmh|mph)$"
+        },
+        "voiceEnabled": {
+          "type": "boolean",
+          "description": "Whether spoken Slowy voice coaching is enabled."
+        },
+        "defaultSpeedLimitKmh": {
+          "type": "number",
+          "description": "Fallback posted speed limit in km/h (20..160)."
+        },
+        "cameraToleranceKmh": {
+          "type": "number",
+          "description": "Warning tolerance band above limit in km/h (0..15)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Firestore server timestamp of last settings update."
+        }
+      },
+      "required": [
+        "uid",
+        "units",
+        "voiceEnabled",
+        "defaultSpeedLimitKmh",
+        "cameraToleranceKmh",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/trips/{tripId}": {
+      "schema": "TripRecord",
+      "description": "Private completed trip history owned by individual drivers."
+    },
+    "/camera_zones/{zoneId}": {
+      "schema": "CameraZoneRecord",
+      "description": "Community and personal average-speed corridors, cameras, police spots, and hazards."
+    },
+    "/driver_settings/{userId}": {
+      "schema": "DriverSettings",
+      "description": "Private per-driver preferences keyed by Firebase Auth UID."
+    }
+  }
+}

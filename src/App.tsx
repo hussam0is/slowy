@@ -110,6 +110,8 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<ActiveSectionTelemetry | null>(null);
 
   const [chatOpen, setChatOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportPrefill, setReportPrefill] = useState<{
     point: LatLng;
@@ -1006,21 +1008,14 @@ export default function App() {
         remainingRouteMeters={remainingRouteMeters}
         viewportCenter={viewportCenter}
         units={settings.units}
-        simPlaying={simPlaying}
-        onToggleSimPlay={() => setSimPlaying((v) => !v)}
-        onResetSim={handleResetSim}
-        simTargetSpeedKmh={simTargetSpeedKmh}
-        onSimSpeedChange={setSimTargetSpeedKmh}
-        onHarshBrakePulse={handleHarshBrakePulse}
-        includeTrainingCorridor={includeTrainingCorridor}
-        onToggleTrainingCorridor={setIncludeTrainingCorridor}
-        activeLimitKmh={activeLimitKmh}
-        gpsActive={gpsActive}
         gpsConsentGranted={gpsConsentGranted}
         onRequestGps={handleRequestGps}
-        onStopGps={handleStopGps}
         gpsError={gpsError}
         currentGpsPosition={currentGpsPosition}
+        searchOpen={searchOpen}
+        onSetSearchOpen={setSearchOpen}
+        onOpenTrips={() => setTripsOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {activeSection && <AvgCameraHud telemetry={activeSection} units={settings.units} />}
@@ -1033,6 +1028,14 @@ export default function App() {
       )}
 
       <CockpitHud
+        mode={mode}
+        onModeChange={(next) => {
+          setMode(next);
+          if (next === 'gps') setSimPlaying(false);
+          if (next === 'simulation') setGpsActive(false);
+        }}
+        route={route}
+        remainingRouteMeters={remainingRouteMeters}
         telemetry={telemetry}
         evaluation={evaluation}
         activeLimitKmh={activeLimitKmh}
@@ -1041,6 +1044,19 @@ export default function App() {
         upcomingCamera={upcomingCamera}
         units={settings.units}
         inCameraZone={activeSection?.phase === 'inside'}
+        sheetExpanded={sheetExpanded}
+        onToggleSheet={() => setSheetExpanded((v) => !v)}
+        simPlaying={simPlaying}
+        onToggleSimPlay={() => setSimPlaying((v) => !v)}
+        onResetSim={handleResetSim}
+        simTargetSpeedKmh={simTargetSpeedKmh}
+        onSimSpeedChange={setSimTargetSpeedKmh}
+        onHarshBrakePulse={handleHarshBrakePulse}
+        includeTrainingCorridor={includeTrainingCorridor}
+        onToggleTrainingCorridor={setIncludeTrainingCorridor}
+        gpsActive={gpsActive}
+        onRequestGps={handleRequestGps}
+        onStopGps={handleStopGps}
         chatOpen={chatOpen}
         onToggleChat={() => setChatOpen((v) => !v)}
         messages={messages}
@@ -1051,8 +1067,6 @@ export default function App() {
         }}
         onOpenTrips={() => setTripsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
-        onRecenter={() => setFollowVehicle(true)}
-        followVehicle={followVehicle}
         onSaveTrip={handleSaveTrip}
         savingTrip={savingTrip}
       />

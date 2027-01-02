@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
+  ChevronLeft,
   LocateFixed,
   Navigation,
-  Pause,
-  Play,
   RefreshCw,
-  RotateCcw,
-  Route as RouteIcon,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type {
@@ -22,7 +18,7 @@ import type {
   SpeedReadingInterval,
   SpeedUnits,
 } from '../types/slowy';
-import { displaySpeed, formatDistance, formatDuration, parseDurationString, unitLabel } from '../engine/geo';
+import { formatDistance, formatDuration, parseDurationString } from '../engine/geo';
 
 interface SearchNavPanelProps {
   mode: DriveMode;
@@ -33,21 +29,14 @@ interface SearchNavPanelProps {
   remainingRouteMeters: number;
   viewportCenter: LatLng;
   units: SpeedUnits;
-  simPlaying: boolean;
-  onToggleSimPlay: () => void;
-  onResetSim: () => void;
-  simTargetSpeedKmh: number;
-  onSimSpeedChange: (kmh: number) => void;
-  onHarshBrakePulse: () => void;
-  includeTrainingCorridor: boolean;
-  onToggleTrainingCorridor: (enabled: boolean) => void;
-  activeLimitKmh: number;
-  gpsActive: boolean;
   gpsConsentGranted: boolean;
   onRequestGps: () => void;
-  onStopGps: () => void;
   gpsError: string | null;
   currentGpsPosition: LatLng | null;
+  searchOpen: boolean;
+  onSetSearchOpen: (open: boolean) => void;
+  onOpenTrips: () => void;
+  onOpenSettings: () => void;
 }
 
 const QUICK_ROUTES = [
@@ -65,23 +54,15 @@ export function SearchNavPanel({
   remainingRouteMeters,
   viewportCenter,
   units,
-  simPlaying,
-  onToggleSimPlay,
-  onResetSim,
-  simTargetSpeedKmh,
-  onSimSpeedChange,
-  onHarshBrakePulse,
-  includeTrainingCorridor,
-  onToggleTrainingCorridor,
-  activeLimitKmh,
-  gpsActive,
   gpsConsentGranted,
   onRequestGps,
-  onStopGps,
   gpsError,
   currentGpsPosition,
+  searchOpen,
+  onSetSearchOpen,
+  onOpenTrips,
+  onOpenSettings,
 }: SearchNavPanelProps) {
-  const [expanded, setExpanded] = useState(!route);
   const [originInput, setOriginInput] = useState('');
   const [destInput, setDestInput] = useState('');
   const [originSuggestions, setOriginSuggestions] = useState<PlaceSuggestion[]>([]);
@@ -98,7 +79,7 @@ export function SearchNavPanel({
   const lastPayloadRef = useRef<{ oPayload: unknown; dPayload: unknown; oLabel: string; dLabel: string } | null>(null);
 
   useEffect(() => {
-    if (originInput.trim().length < 2 || originPlace?.name === originInput) {
+    if (!searchOpen || originInput.trim().length < 2 || originPlace?.name === originInput) {
       setOriginSuggestions([]);
       return;
     }
@@ -131,10 +112,10 @@ export function SearchNavPanel({
       }
     }, 280);
     return () => window.clearTimeout(timer);
-  }, [originInput, originPlace, viewportCenter]);
+  }, [searchOpen, originInput, originPlace, viewportCenter]);
 
   useEffect(() => {
-    if (destInput.trim().length < 2 || destPlace?.name === destInput) {
+    if (!searchOpen || destInput.trim().length < 2 || destPlace?.name === destInput) {
       setDestSuggestions([]);
       return;
     }
@@ -167,12 +148,9 @@ export function SearchNavPanel({
       }
     }, 280);
     return () => window.clearTimeout(timer);
-  }, [destInput, destPlace, viewportCenter]);
+  }, [searchOpen, destInput, destPlace, viewportCenter]);
 
-  async function selectPlace(
-    target: 'origin' | 'dest',
-    suggestion: PlaceSuggestion,
-  ) {
+  async function selectPlace(target: 'origin' | 'dest', suggestion: PlaceSuggestion) {
     setRouteError(null);
     const ref = target === 'origin' ? originSessionRef : destSessionRef;
     const token = ref.current ?? '';
@@ -325,7 +303,7 @@ export function SearchNavPanel({
             : undefined,
         steps,
       });
-      setExpanded(false);
+      onSetSearchOpen(false);
     } catch {
       setRouteError('Unable to reach routing service.');
     } finally {
@@ -340,9 +318,7 @@ export function SearchNavPanel({
         ? originPlace.location
         : { placeId: originPlace.placeId }
       : originInput.trim();
-    const dPayload = destPlace
-      ? { placeId: destPlace.placeId }
-      : destInput.trim();
+    const dPayload = destPlace ? { placeId: destPlace.placeId } : destInput.trim();
 
     if (
       !oPayload ||
@@ -350,7 +326,7 @@ export function SearchNavPanel({
       (typeof oPayload === 'string' && oPayload.length < 2) ||
       (typeof dPayload === 'string' && dPayload.length < 2)
     ) {
-      setRouteError('Enter both a starting location and destination.');
+      setRouteError('Enter both a starting point and destination.');
       return;
     }
 
@@ -369,7 +345,12 @@ export function SearchNavPanel({
     setDestInput(preset.dest);
     setOriginSuggestions([]);
     setDestSuggestions([]);
-    await runRouteRequest(preset.origin, preset.dest, preset.origin.replace(', Israel', ''), preset.dest.replace(', Israel', ''));
+    await runRouteRequest(
+      preset.origin,
+      preset.dest,
+      preset.origin.replace(', Israel', ''),
+      preset.dest.replace(', Israel', ''),
+    );
   }
 
   async function handleRefreshTraffic() {
@@ -378,7 +359,6 @@ export function SearchNavPanel({
     await runRouteRequest(last.oPayload, last.dPayload, last.oLabel, last.dLabel, true);
   }
 
-  const u = unitLabel(units);
   const hasJam = route?.speedReadingIntervals.some((iv) => iv.speed === 'TRAFFIC_JAM') ?? false;
   const delayMin = route ? Math.round(route.trafficDelaySeconds / 60) : 0;
   const trafficTone =
@@ -389,276 +369,248 @@ export function SearchNavPanel({
         : 'clear';
   const trafficLabel =
     trafficTone === 'jam'
-      ? `+${Math.max(1, delayMin)} min heavy jam`
+      ? `+${Math.max(1, delayMin)}m jam`
       : trafficTone === 'slow'
-        ? `+${delayMin} min traffic`
-        : 'Live Traffic · Clear';
+        ? `+${delayMin}m traffic`
+        : 'Clear traffic';
 
   return (
-    <aside className="nav-panel" aria-label="Navigation and drive mode">
-      {/* Turn-by-turn banner when a route is active */}
-      {route && (
-        <div className="turn-banner">
-          <div className="turn-icon">
-            <Navigation size={19} />
-          </div>
-          <div className="turn-copy">
-            <strong>{activeStep?.instruction || `Head toward ${route.destinationLabel}`}</strong>
-            <div className="turn-meta-row">
-              <span>
-                {formatDistance(remainingRouteMeters || route.distanceMeters, units)} · ETA{' '}
-                {formatDuration(
-                  remainingRouteMeters && route.distanceMeters
-                    ? (remainingRouteMeters / route.distanceMeters) * route.durationSeconds
-                    : route.durationSeconds,
-                )}
-              </span>
-              <span className={`traffic-pill traffic-${trafficTone}`}>{trafficLabel}</span>
+    <>
+      {/* TOP BAR: Either sleek glanceable Turn Banner OR minimal "Where to?" pill */}
+      <header className="top-bar-slot">
+        {route ? (
+          <div className="turn-banner-v2">
+            <div className="turn-arrow-badge">
+              <Navigation size={21} />
             </div>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={handleRefreshTraffic}
-            disabled={loadingRoute}
-            title="Refresh live traffic"
-            aria-label="Refresh live traffic"
-          >
-            <RefreshCw size={15} className={loadingRoute ? 'spin' : ''} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setExpanded((v) => !v)}
-            aria-label={expanded ? 'Collapse route planner' : 'Expand route planner'}
-          >
-            {expanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => {
-              lastRouteKeyRef.current = '';
-              lastPayloadRef.current = null;
-              onRouteComputed(null);
-              setExpanded(true);
-            }}
-            aria-label="Clear route"
-          >
-            <X size={17} />
-          </button>
-        </div>
-      )}
-
-      {/* Search / route planner */}
-      {(!route || expanded) && (
-        <div className="planner-card">
-          <div className="planner-header">
-            <div className="brand-mark">
-              <RouteIcon size={18} />
-              <span>Slowy</span>
+            <div className="turn-main-copy">
+              <strong>{activeStep?.instruction || `Head to ${route.destinationLabel}`}</strong>
+              <div className="turn-sub-row">
+                <span>
+                  {formatDistance(remainingRouteMeters || route.distanceMeters, units)} ·{' '}
+                  {formatDuration(
+                    remainingRouteMeters && route.distanceMeters
+                      ? (remainingRouteMeters / route.distanceMeters) * route.durationSeconds
+                      : route.durationSeconds,
+                  )}
+                </span>
+                <span className={`traffic-chip chip-${trafficTone}`}>{trafficLabel}</span>
+              </div>
             </div>
-            <div className="mode-toggle" role="tablist" aria-label="Tracking mode">
+            <div className="turn-actions">
               <button
                 type="button"
-                role="tab"
-                aria-selected={mode === 'simulation'}
-                className={mode === 'simulation' ? 'active' : ''}
-                onClick={() => onModeChange('simulation')}
-              >
-                Test Drive
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'gps'}
-                className={mode === 'gps' ? 'active' : ''}
-                onClick={() => onModeChange('gps')}
-              >
-                Live GPS
-              </button>
-            </div>
-          </div>
-
-          <form onSubmit={handleComputeRoute} className="route-form">
-            <div className="input-wrap">
-              <Search size={15} className="input-icon" />
-              <input
-                type="text"
-                placeholder="Start location (e.g., Tel Aviv)"
-                value={originInput}
-                onChange={(e) => {
-                  setOriginInput(e.target.value);
-                  setOriginPlace(null);
-                }}
-                aria-label="Starting location"
-              />
-              <button
-                type="button"
-                className="locate-mini"
-                onClick={useCurrentLocationAsOrigin}
-                title="Use my current location"
-                aria-label="Use current GPS location"
-              >
-                <LocateFixed size={15} />
-              </button>
-              {originSuggestions.length > 0 && (
-                <ul className="suggestions-list" role="listbox">
-                  {originSuggestions.map((s) => (
-                    <li key={s.placeId}>
-                      <button type="button" onClick={() => selectPlace('origin', s)}>
-                        {s.text}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="input-wrap">
-              <Navigation size={15} className="input-icon" />
-              <input
-                type="text"
-                placeholder="Where to?"
-                value={destInput}
-                onChange={(e) => {
-                  setDestInput(e.target.value);
-                  setDestPlace(null);
-                }}
-                aria-label="Destination"
-              />
-              {destSuggestions.length > 0 && (
-                <ul className="suggestions-list" role="listbox">
-                  {destSuggestions.map((s) => (
-                    <li key={s.placeId}>
-                      <button type="button" onClick={() => selectPlace('dest', s)}>
-                        {s.text}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <button type="submit" className="route-submit" disabled={loadingRoute}>
-              {loadingRoute ? 'Calculating live route…' : 'Start Route'}
-            </button>
-          </form>
-
-          <div className="quick-routes-row" aria-label="Quick Israel routes">
-            {QUICK_ROUTES.map((qr) => (
-              <button
-                key={qr.label}
-                type="button"
-                className="quick-route-chip"
-                onClick={() => handleQuickRoute(qr)}
+                className="top-icon-btn"
+                onClick={handleRefreshTraffic}
                 disabled={loadingRoute}
+                aria-label="Refresh live traffic"
+                title="Refresh traffic"
               >
-                {qr.label}
+                <RefreshCw size={16} className={loadingRoute ? 'spin' : ''} />
               </button>
-            ))}
+              <button
+                type="button"
+                className="top-icon-btn"
+                onClick={() => onSetSearchOpen(true)}
+                aria-label="Edit route"
+                title="Change route"
+              >
+                <Search size={16} />
+              </button>
+              <button
+                type="button"
+                className="top-icon-btn"
+                onClick={() => {
+                  lastRouteKeyRef.current = '';
+                  lastPayloadRef.current = null;
+                  onRouteComputed(null);
+                }}
+                aria-label="End navigation"
+                title="End route"
+              >
+                <X size={17} />
+              </button>
+            </div>
           </div>
-
-          {routeError && (
-            <div className="inline-alert" role="alert">
-              {routeError}
-            </div>
-          )}
-
-          {gpsError && (
-            <div className="inline-alert" role="alert">
-              {gpsError}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Drive mode controls strip */}
-      <div className="drive-controls-bar">
-        {mode === 'simulation' ? (
-          <>
-            <div className="sim-top-row">
-              <button
-                type="button"
-                className="sim-play-btn"
-                onClick={onToggleSimPlay}
-                disabled={!route}
-                title={route ? 'Start or pause simulated drive' : 'Set a route first'}
-              >
-                {simPlaying ? <Pause size={15} /> : <Play size={15} />}
-                <span>{simPlaying ? 'Pause' : route ? 'Drive' : 'Route needed'}</span>
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={onResetSim}
-                disabled={!route}
-                aria-label="Reset test drive"
-              >
-                <RotateCcw size={15} />
-              </button>
-              <label className="corridor-toggle">
-                <input
-                  type="checkbox"
-                  checked={includeTrainingCorridor}
-                  onChange={(e) => onToggleTrainingCorridor(e.target.checked)}
-                />
-                <span>Avg-cam trainer</span>
-              </label>
-            </div>
-
-            <div className="sim-slider-row">
-              <span>Throttle</span>
-              <input
-                type="range"
-                min={0}
-                max={160}
-                value={simTargetSpeedKmh}
-                onChange={(e) => onSimSpeedChange(Number(e.target.value))}
-                aria-label="Simulated target speed"
-              />
-              <strong>
-                {displaySpeed(simTargetSpeedKmh, units)} {u}
-              </strong>
-            </div>
-
-            <div className="sim-presets">
-              <button type="button" onClick={() => onSimSpeedChange(Math.max(20, activeLimitKmh - 10))}>
-                Cruise Safe
-              </button>
-              <button type="button" onClick={() => onSimSpeedChange(activeLimitKmh)}>
-                Limit ({displaySpeed(activeLimitKmh, units)})
-              </button>
-              <button
-                type="button"
-                className="preset-warn"
-                onClick={() => onSimSpeedChange(Math.min(160, activeLimitKmh + 25))}
-              >
-                Over +25
-              </button>
-              <button type="button" className="preset-danger" onClick={onHarshBrakePulse}>
-                Hard Brake
-              </button>
-            </div>
-          </>
         ) : (
-          <div className="gps-row">
-            <span className="gps-status">
-              <LocateFixed size={15} />
-              {gpsActive
-                ? 'Live GPS active — device location stays private until you save a trip.'
-                : 'Enable GPS to track real speed, street limits, and cameras.'}
-            </span>
+          <div className="search-pill-row">
             <button
               type="button"
-              className="gps-toggle-btn"
-              onClick={gpsActive ? onStopGps : onRequestGps}
+              className="where-to-pill"
+              onClick={() => onSetSearchOpen(true)}
+              aria-label="Search destination"
             >
-              {gpsActive ? 'Stop GPS' : 'Allow GPS'}
+              <span className="brand-dot" aria-hidden="true" />
+              <Search size={17} className="pill-search-icon" />
+              <span className="pill-placeholder">Where to?</span>
+              <span className="pill-brand">Slowy</span>
             </button>
           </div>
         )}
-      </div>
-    </aside>
+      </header>
+
+      {/* EXPANDED SEARCH & ROUTE PLANNER OVERLAY SHEET */}
+      {searchOpen && (
+        <div
+          className="search-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Plan a route"
+        >
+          <div className="search-sheet">
+            <div className="search-sheet-head">
+              <button
+                type="button"
+                className="top-icon-btn"
+                onClick={() => onSetSearchOpen(false)}
+                aria-label="Back to map"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <h2>Plan Your Drive</h2>
+              <div className="mode-seg" role="tablist" aria-label="Tracking mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'simulation'}
+                  className={mode === 'simulation' ? 'active' : ''}
+                  onClick={() => onModeChange('simulation')}
+                >
+                  Sim
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'gps'}
+                  className={mode === 'gps' ? 'active' : ''}
+                  onClick={() => onModeChange('gps')}
+                >
+                  GPS
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={handleComputeRoute} className="sheet-route-form">
+              <div className="field-box">
+                <span className="route-node node-start" aria-hidden="true" />
+                <input
+                  type="text"
+                  placeholder="Start (or tap locate)"
+                  value={originInput}
+                  onChange={(e) => {
+                    setOriginInput(e.target.value);
+                    setOriginPlace(null);
+                  }}
+                  aria-label="Starting location"
+                />
+                <button
+                  type="button"
+                  className="locate-chip"
+                  onClick={useCurrentLocationAsOrigin}
+                  title="Use current GPS location"
+                  aria-label="Use my location"
+                >
+                  <LocateFixed size={15} />
+                </button>
+                {originSuggestions.length > 0 && (
+                  <ul className="sheet-suggestions" role="listbox">
+                    {originSuggestions.map((s) => (
+                      <li key={s.placeId}>
+                        <button type="button" onClick={() => selectPlace('origin', s)}>
+                          {s.text}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="field-box">
+                <span className="route-node node-end" aria-hidden="true" />
+                <input
+                  type="text"
+                  placeholder="Destination (e.g., Jerusalem, Haifa…)"
+                  value={destInput}
+                  onChange={(e) => {
+                    setDestInput(e.target.value);
+                    setDestPlace(null);
+                  }}
+                  aria-label="Destination"
+                  autoFocus
+                />
+                {destSuggestions.length > 0 && (
+                  <ul className="sheet-suggestions" role="listbox">
+                    {destSuggestions.map((s) => (
+                      <li key={s.placeId}>
+                        <button type="button" onClick={() => selectPlace('dest', s)}>
+                          {s.text}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <button type="submit" className="go-route-btn" disabled={loadingRoute}>
+                <Navigation size={16} />
+                <span>{loadingRoute ? 'Finding fastest route…' : 'Go'}</span>
+              </button>
+            </form>
+
+            <div className="sheet-section">
+              <span className="sheet-section-label">
+                <Sparkles size={13} /> Quick Israel Drives
+              </span>
+              <div className="sheet-quick-list">
+                {QUICK_ROUTES.map((qr) => (
+                  <button
+                    key={qr.label}
+                    type="button"
+                    className="sheet-quick-item"
+                    onClick={() => handleQuickRoute(qr)}
+                    disabled={loadingRoute}
+                  >
+                    <Navigation size={14} />
+                    <span>{qr.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="sheet-footer-links">
+              <button
+                type="button"
+                onClick={() => {
+                  onSetSearchOpen(false);
+                  onOpenTrips();
+                }}
+              >
+                Saved Trips
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSetSearchOpen(false);
+                  onOpenSettings();
+                }}
+              >
+                Preferences
+              </button>
+            </div>
+
+            {routeError && (
+              <div className="inline-alert" role="alert">
+                {routeError}
+              </div>
+            )}
+            {gpsError && (
+              <div className="inline-alert" role="alert">
+                {gpsError}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
